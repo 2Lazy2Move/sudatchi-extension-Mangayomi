@@ -1,0 +1,315 @@
+const mangayomiSources = [
+  {
+    "name": "Sudatchi",
+    "lang": "en",
+    "id": 548372910,
+    "baseUrl": "https://sudatchi.com",
+    "apiUrl": "",
+    "iconUrl": "https://raw.githubusercontent.com/Thekingcrusher/online-stream-providers/refs/heads/main/sudatchi/logo.ico",
+    "typeSource": "single",
+    "itemType": 1,
+    "version": "1.0.5",
+    "pkgPath": "anime/src/en/sudatchi.js",
+  },
+];
+
+class DefaultExtension extends MProvider {
+  constructor() {
+    super();
+    this.client = new Client();
+  }
+
+  getPreference(key) {
+    return new SharedPreferences().get(key);
+  }
+
+  getHeaders(referer) {
+    var headers = {
+      "user-agent": "Mangayomi/1.0",
+    };
+    if (referer) {
+      headers["Referer"] = referer;
+    }
+    return headers;
+  }
+
+  getBaseUrl() {
+    return this.getPreference("sudatchi_base_url") || "https://sudatchi.com";
+  }
+
+  async request(url) {
+    var fullUrl = url;
+    var baseUrl = this.getBaseUrl();
+    if (!url.includes("http")) {
+      fullUrl = baseUrl + url;
+    }
+    var res = await this.client.get(fullUrl, this.getHeaders());
+    return res.body;
+  }
+
+  async search(query, page, filters) {
+    if (!query || query.trim().length === 0) {
+      return { list: [], hasNextPage: false };
+    }
+    
+    var list = [];
+    
+    try {
+      // Sudatchi search API format - just use 'q' parameter
+      var searchUrl = "/api/search?q=" + encodeURIComponent(query.trim());
+      var res = await this.request(searchUrl);
+      var data = JSON.parse(res);
+      
+      // Check both 'anime' and 'results' fields
+      var results = data.anime || data.results || [];
+      
+      if (results && results.length > 0) {
+        for (var i = 0; i < results.length; i++) {
+          var item = results[i];
+          var title = item.title.english || item.title.romaji || "Unknown";
+          
+          // Try multiple image field formats
+          var cover = "";
+          if (item.coverImage) {
+            cover = item.coverImage.extraLarge || item.coverImage.large || item.coverImage.medium || "";
+          } else if (item.image) {
+            cover = item.image;
+          }
+          
+          list.push({
+            name: title,
+            link: "/anime/" + item.id,
+            imageUrl: cover,
+          });
+        }
+      }
+    } catch (e) {
+      // Silent fail
+    }
+    
+    return { list: list, hasNextPage: false };
+  }
+
+  async getPopular(page) {
+    var list = [];
+    
+    try {
+      var res = await this.request("/api/home?matureMode=false&locale=en");
+      var data = JSON.parse(res);
+      
+      if (data.top10Animes) {
+        for (var i = 0; i < data.top10Animes.length; i++) {
+          var item = data.top10Animes[i];
+          var title = item.title.english || item.title.romaji || "Unknown";
+          
+          // Try multiple image field formats
+          var cover = "";
+          if (item.coverImage) {
+            cover = item.coverImage.extraLarge || item.coverImage.large || item.coverImage.medium || "";
+          } else if (item.image) {
+            cover = item.image;
+          }
+          
+          list.push({
+            name: title,
+            link: "/anime/" + item.id,
+            imageUrl: cover,
+          });
+        }
+      }
+    } catch (e) {
+      // Silent fail
+    }
+    
+    return { list: list, hasNextPage: false };
+  }
+
+  async getLatestUpdates(page) {
+    var list = [];
+    
+    try {
+      var res = await this.request("/api/home?matureMode=false&locale=en");
+      var data = JSON.parse(res);
+      
+      if (data.recentUpdatedShows) {
+        for (var i = 0; i < data.recentUpdatedShows.length; i++) {
+          var item = data.recentUpdatedShows[i];
+          var title = item.title.english || item.title.romaji || "Unknown";
+          
+          // Try multiple image field formats
+          var cover = "";
+          if (item.coverImage) {
+            cover = item.coverImage.extraLarge || item.coverImage.large || item.coverImage.medium || "";
+          } else if (item.image) {
+            cover = item.image;
+          }
+          
+          list.push({
+            name: title,
+            link: "/anime/" + item.id,
+            imageUrl: cover,
+          });
+        }
+      }
+    } catch (e) {
+      // Silent fail
+    }
+    
+    return { list: list, hasNextPage: false };
+  }
+
+  async getDetail(url) {
+    var anilistId = url.split("/anime/")[1];
+    var baseUrl = this.getBaseUrl();
+    var chapters = [];
+    
+    try {
+      var apiUrl = "/api/anime/" + anilistId + "?locale=en&t=" + new Date().getTime();
+      var res = await this.request(apiUrl);
+      var data = JSON.parse(res);
+      
+      var name = "Unknown";
+      if (data.title) {
+        name = data.title.english || data.title.romaji || data.title.native || "Unknown";
+      }
+      
+      var imageUrl = "";
+      if (data.coverImage) {
+        if (typeof data.coverImage === 'string') {
+          imageUrl = data.coverImage;
+        } else {
+          imageUrl = data.coverImage.extraLarge || data.coverImage.large || data.coverImage.medium || "";
+        }
+      }
+      
+      var description = data.description || "";
+      var genre = [];
+      if (data.genres && Array.isArray(data.genres)) {
+        genre = data.genres;
+      }
+      
+      var statusMap = {
+        "FINISHED": 1,
+        "RELEASING": 0,
+        "NOT_YET_RELEASED": 4,
+        "CANCELLED": 2,
+        "HIATUS": 3
+      };
+      var status = statusMap[data.status] || 5;
+      
+      if (data.episodes && Array.isArray(data.episodes) && data.episodes.length > 0) {
+        for (var i = 0; i < data.episodes.length; i++) {
+          var ep = data.episodes[i];
+          if (ep.number === undefined || ep.number === null) {
+            continue;
+          }
+          
+          var epNum = ep.number;
+          var epTitle = ep.title || "";
+          var epName = epTitle ? "Episode " + epNum + ": " + epTitle : "Episode " + epNum;
+          
+          chapters.push({
+            name: epName,
+            url: anilistId + "||" + epNum,
+            scanlator: "SUB",
+            dateUpload: new Date().valueOf().toString(),
+          });
+        }
+      }
+      
+      chapters.reverse();
+      
+      return {
+        name: name,
+        imageUrl: imageUrl,
+        link: baseUrl + "/anime/" + anilistId,
+        description: description,
+        genre: genre,
+        status: status,
+        chapters: chapters
+      };
+    } catch (e) {
+      return {
+        name: "Error loading anime",
+        imageUrl: "",
+        link: "",
+        description: "",
+        genre: [],
+        status: 5,
+        chapters: []
+      };
+    }
+  }
+
+  async getVideoList(url) {
+    var parts = url.split("||");
+    var anilistId = parts[0];
+    var episodeNumber = parseInt(parts[1]);
+    var baseUrl = this.getBaseUrl();
+    
+    try {
+      var epApi = "/api/episode/" + anilistId + "/" + episodeNumber;
+      var epRes = await this.request(epApi);
+      var epData = JSON.parse(epRes);
+      
+      var targetEp = null;
+      for (var i = 0; i < epData.episodes.length; i++) {
+        if (epData.episodes[i].number === episodeNumber) {
+          targetEp = epData.episodes[i];
+          break;
+        }
+      }
+      
+      if (!targetEp) {
+        throw new Error("Episode not found");
+      }
+      
+      var subRes = await this.request("/api/subtitles/" + targetEp.id);
+      var subData = JSON.parse(subRes);
+      
+      var subtitles = [];
+      if (subData.subtitles) {
+        for (var i = 0; i < subData.subtitles.length; i++) {
+          var sub = subData.subtitles[i];
+          subtitles.push({
+            file: baseUrl + sub.file,
+            label: sub.label || sub.lang || "Unknown",
+          });
+        }
+      }
+      
+      var streamUrl = baseUrl + "/api/streams?episodeId=" + targetEp.id;
+      
+      return [{
+        url: streamUrl,
+        originalUrl: streamUrl,
+        quality: "Auto",
+        subtitles: subtitles,
+        headers: {
+          "Referer": baseUrl + epApi
+        }
+      }];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  getFilterList() {
+    return [];
+  }
+
+  getSourcePreferences() {
+    return [
+      {
+        key: "sudatchi_base_url",
+        editTextPreference: {
+          title: "Override base URL",
+          summary: "",
+          value: "https://sudatchi.com",
+          dialogTitle: "Override base URL",
+          dialogMessage: "",
+        },
+      },
+    ];
+  }
+}
